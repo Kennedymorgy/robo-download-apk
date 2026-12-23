@@ -49,7 +49,7 @@ def notificar_google_indexing_api(url_para_indexar):
         credentials = service_account.Credentials.from_service_account_info(info, scopes=scopes)
         credentials.refresh(google.auth.transport.requests.Request())
         res = requests.post(
-            "https://indexing.googleapis.com/v1/urlNotifications:publish",
+            "https://indexing.googleapis.com/v3/urlNotifications:publish",
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {credentials.token}"},
             json={"url": url_limpa, "type": "URL_UPDATED"},
             timeout=20,
@@ -242,28 +242,31 @@ def extrair_link_direto(url_alvo):
             if ver:
                 dados_jogo["versao"] = ver
 
-            # Passo 1: ir para /download se ainda não estiver lá
-            if not page.url.rstrip("/").endswith("/download"):
-                dl_link = page.locator("a[href*='/download']").first
-                if dl_link.count():
-                    href = urljoin(page.url, dl_link.get_attribute("href") or "")
-                    page.goto(href, wait_until="domcontentloaded", timeout=45000)
-                    page.wait_for_timeout(2500)
+            url_atual = page.url.rstrip("/")
+            ja_esta_no_final = bool(re.search(r"/download/\d+$", url_atual))
 
-            # Captura versão na página /download (ex: 8 Ball Pool v56.36.3)
-            texto_dl = page.locator("body").inner_text()[:2500]
-            ver_dl = extrair_versao(texto_dl)
-            if ver_dl:
-                dados_jogo["versao"] = ver_dl
-
-            # Passo 2: abrir /download/0 (ou variante com mod/apk)
-            sub_links = page.locator("a[href*='/download/']").all()
-            if sub_links:
-                alvo_sub = urljoin(page.url, sub_links[0].get_attribute("href") or "")
-                page.goto(alvo_sub, wait_until="domcontentloaded", timeout=45000)
+            if ja_esta_no_final:
+                # Se já mandou .../download/0 ou .../download/1, só espera carregar o link final
                 page.wait_for_timeout(6000)
+            else:
+                if not url_atual.endswith("/download"):
+                    dl_link = page.locator("a[href*='/download']").first
+                    if dl_link.count():
+                        href = urljoin(page.url, dl_link.get_attribute("href") or "")
+                        page.goto(href, wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_timeout(2500)
 
-            # Coleta links diretos no DOM como fallback
+                texto_dl = page.locator("body").inner_text()[:2500]
+                ver_dl = extrair_versao(texto_dl)
+                if ver_dl:
+                    dados_jogo["versao"] = ver_dl
+
+                sub_links = page.locator("a[href*='/download/']").all()
+                if sub_links:
+                    alvo_sub = urljoin(page.url, sub_links[0].get_attribute("href") or "")
+                    page.goto(alvo_sub, wait_until="domcontentloaded", timeout=45000)
+                    page.wait_for_timeout(6000)
+
             for h in page.eval_on_selector_all("a[href]", "els => els.map(e => e.href)"):
                 if eh_link_download_candidato(h) and h not in candidatos:
                     candidatos.append(h)
